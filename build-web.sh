@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rebuild the bundled web app (web-src/www/app.js) from web-src/app.tsx and copy it
 # into the Android project (project/assets/www/app.js).
-# Requires Node.js and esbuild + React 18:  npm install esbuild react@18 react-dom@18
+# Requires Node.js. Run `npm install` in the repository root first.
 set -e
 cd "$(dirname "$0")"
 ESBUILD=${ESBUILD:-npx esbuild}

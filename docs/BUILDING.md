@@ -50,9 +50,8 @@ and then copies `web-src/www/index.html` and `web-src/www/app.js` to `project/as
 - The source imports React through a module named `grok/canvas`. `web-src/shim.ts` provides that
   module from plain React, so the same source builds outside its original environment.
 - If `esbuild` is not on your `PATH`, point to it: `ESBUILD=/path/to/esbuild ./build-web.sh`.
-- The repository contains a `web-src/node_modules` symlink that points outside the repository. If it
-  does not resolve on your machine, remove it and let `npm install` create a normal
-  `node_modules` folder.
+- Install the web dependencies once from the repository root with `npm install` (see `package.json`).
+  `build-web.sh` then uses the local esbuild through `npx`.
 - To try the web app, open `web-src/www/index.html` in a browser.
 
 ## 2. Build the Android APK
