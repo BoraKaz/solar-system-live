@@ -1,91 +1,129 @@
 # Solar System Live
 
-A real-time 3D model of the solar system that runs in a web browser and as an Android app.
-The planets, moons and other bodies are shown at their actual positions for the current
-date and time, drawn with WebGL (hand-written, no 3D framework) and lit by the Sun.
+**Solar System Live** is a real-time 3D model of the solar system. It shows the Sun, the planets,
+moons, dwarf planets, asteroids, comets and spacecraft at their actual positions for the current
+date and time, and you can speed up, slow down or reverse time to watch them move.
 
-- Web version: a standalone page (`web-src/www/`), originally built as a web Page.
-- Android version: a small native app (`project/`) that shows the same web app in a
-  full-screen WebView and works fully offline.
+It is written as a hand-made WebGL web app (no 3D framework) and is available in two forms:
+
+- **Web app:** open `web-src/www/index.html` in any modern browser with WebGL.
+- **Android app:** a small native WebView app that bundles the same web app and works fully offline.
 
 Current Android version: **1.1.1** (versionCode 3), package `com.boriskats.solarsystem`,
-min Android 7.0 (API 24), target SDK 35.
+requires Android 7.0 (API 24) or newer, target SDK 35.
+
+<p float="left">
+  <img src="docs/images/overview-portrait.png" width="260" alt="Overview of the solar system in portrait mode">
+  <img src="docs/images/info-sheet-portrait.png" width="260" alt="Jupiter with the info panel open">
+  <img src="docs/images/sky-view-sun.png" width="260" alt="Sky View looking toward the Sun from Jerusalem">
+</p>
 
 ## Features
 
-- Real-time positions of the Sun, planets and dwarf planets, with day/night lighting,
-  Earth city lights on the night side, drifting clouds and Saturn's rings.
-- Moons, asteroids and dwarf planets, comets, meteor showers, and spacecraft
-  (for example the ISS, JWST and the Voyagers).
-- Time controls: pause, change speed, jump to a date, return to "now".
-- Search, and a list of objects by category; tap an object to fly to it and see its details.
-- Follow / focus on a selected object, and display options for labels, orbits and layers.
-- Mobile-friendly interface with touch controls (drag, pinch to zoom, tap).
-- **Sky View**: stand at your location on Earth and point your phone; the view follows
-  where the phone is aimed. Pointing down makes the Earth see-through so you can see the
-  space on the other side of the planet. Uses the phone's orientation sensors and
-  approximate location (or a manually chosen place, Jerusalem by default).
-- **Visible status bar**: the Android status bar (clock, battery) stays visible and is not
-  covered by the app; the layout respects system bars and display cutouts.
-- If the app ever crashes, the next launch shows the crash report so it can be shared.
+- **Planets with real surface textures**, lit by the Sun with a day side and a night side. Earth has
+  city lights on its night side and drifting clouds; Saturn has rings; Uranus is tilted on its side.
+- **Many kinds of objects:**
+  - Moons of Mars, Jupiter, Saturn, Uranus, Neptune and Pluto (for example Phobos, Io, Titan, Triton and Charon).
+  - Dwarf planets: Pluto, Ceres, Eris, Haumea and Makemake.
+  - Asteroids (Vesta, Pallas, Hygiea, Apophis), comets (1P/Halley, 67P/Churyumov–Gerasimenko, 2P/Encke),
+    the asteroid belt, and the Perseid and Geminid meteor streams.
+  - Spacecraft: Voyager 1 and 2, Pioneer 10 and 11, New Horizons, Parker Solar Probe, JWST, Juno,
+    Lucy, Psyche and Europa Clipper.
+  - Earth satellites: the ISS, Hubble, and representative Starlink, GPS and geostationary shells
+    (**representative orbits, not live tracking**).
+- **Time controls:** play/pause, reverse time, a speed slider from real time up to one year per second,
+  and **Now** to return to the current time.
+- **Navigation:** drag to orbit, pinch or scroll to zoom, tap an object to fly to it, double-tap empty
+  space to zoom in, and **Reset view**.
+- **Search and browse:** a search box with suggestions, plus a list of all objects by category.
+- **Info panel:** a bottom sheet (a side panel in landscape) with distances, orbital period, radius and
+  a short description, plus **Follow** and **Focus** buttons.
+- **Display options:** turn object layers, label categories, orbit lines and the distance scale
+  (compressed or true scale) on or off. Labels are placed automatically so they don't overlap each
+  other or the controls.
+- **Sky View:** stand at your location on Earth and point your phone; the view follows where the phone
+  is aimed. Pointing down, you look through the Earth to the space on the other side. Uses the phone's
+  orientation sensors and approximate location, with a manual coordinate entry (Jerusalem by default).
+- **Phone-friendly interface:** works in portrait and landscape, with large touch targets.
+- **Visible status bar (Android):** the system status bar (clock, battery) stays visible, and the layout
+  keeps clear of system bars and display cutouts.
+- **Crash report (Android):** if the app ever crashes, the next launch shows the crash report so it can
+  be shared.
+
+## Download and install (Android)
+
+Download **SolarSystemLive-1.1.1.apk** from the
+[v1.1.1 release](https://github.com/BoraKaz/solar-system-live/releases/tag/v1.1.1).
+
+The app is not distributed through Google Play, so Android asks you to allow installing apps from
+outside the Play Store:
+
+1. Open the APK on your phone (for example from the download notification or the Files app).
+2. If Android says your browser or file manager isn't allowed to install unknown apps, tap
+   **Settings** in that message and turn on **Allow from this source**, then go back.
+3. Tap **Install**, then **Open**.
+
+Newer versions install over older ones as long as they are signed with the same key.
+If the app closes unexpectedly, the next launch shows a crash report; a screenshot of it helps when
+reporting the problem.
+
+## Build it yourself
+
+Short version (see [docs/BUILDING.md](docs/BUILDING.md) for details):
+
+```sh
+# Web bundle (Node.js, esbuild, React 18)
+npm install esbuild react@18 react-dom@18
+./build-web.sh
+
+# Android APK (JDK 8+, Android SDK build-tools 35.0.0 and platform android-35)
+SDK=/path/to/android-sdk ./build.sh
+```
+
+Without a signing key, `build.sh` produces an unsigned APK that can be signed with your own key.
+
+## Documentation
+
+- [User guide](docs/USER_GUIDE.md): controls, time controls, search, the info panel, display options,
+  Sky View and known limitations.
+- [Building](docs/BUILDING.md): prerequisites, building the web bundle and the APK, signing, installing
+  with adb, and versioning.
+- [Architecture](docs/ARCHITECTURE.md): repository layout, how the web app and the Android shell work,
+  and the data sources.
+- [Changelog](CHANGELOG.md): what changed in each version.
 
 ## Repository layout
 
 ```
-build.sh          Build (and sign, if the keystore is present) the Android APK
+build.sh          Build (and sign, if a keystore is available) the Android APK
 build-web.sh      Rebuild web-src/www/app.js from web-src/app.tsx and copy it into project/
+docs/             Documentation and screenshots
 icon/             Launcher icon source images (and a preview)
 project/          Android project
   AndroidManifest.xml
-  src/com/boriskats/solarsystem/MainActivity.java   WebView host, status bar, sensors, location, crash log
+  src/com/boriskats/solarsystem/MainActivity.java   WebView host, system bars, location permission, crash log
   res/            Icons, strings, colours, theme
   assets/www/     Bundled web app (index.html + app.js) loaded by the WebView
-web-src/          Standalone web app source
+web-src/          Web app source
   app.tsx         The app (React + WebGL), planet textures embedded as base64
   main.tsx        Entry point
   shim.ts         Small stand-in for the "grok/canvas" module the source imports
-  www/            Built standalone web app: open index.html in a browser
+  www/            Built web app: open index.html in a browser
   app.v10.tsx     Earlier (1.0) version of the source
   patch/          Scripts used while developing the 1.1 UI and Sky View changes
 ```
 
-## Building the web app
+## Credits and data sources
 
-Needs Node.js with esbuild and React 18:
+- Planet textures: Solar System Scope (https://www.solarsystemscope.com/textures/), licensed CC BY 4.0.
+  The maps were downscaled for this app.
+- Planet positions: JPL "Approximate Positions of the Planets" (Keplerian elements valid 1800–2050).
+- The Moon uses a truncated lunar series (ELP/Meeus), accurate to a few arcminutes.
+- Moons of other planets and small bodies use fixed orbits fitted to JPL Horizons data; spacecraft
+  tracks are interpolated from JPL Horizons trajectory samples.
 
-```
-npm install esbuild react@18 react-dom@18
-./build-web.sh
-```
+## License
 
-This writes `web-src/www/app.js` and copies `index.html` and `app.js` to `project/assets/www/`.
-To use the web version, open `web-src/www/index.html` in a browser (Sky View sensors need the Android app).
-
-## Building the Android APK
-
-Requirements:
-
-- JDK 8 or newer (`javac`)
-- Android SDK with **build-tools 35.0.0** and **platform android-35**
-- `zip`
-
-```
-SDK=/path/to/android-sdk ./build.sh
-```
-
-The script compiles resources with aapt2, compiles the Java code, converts it to dex with d8,
-zipaligns the APK and signs it if the release keystore is available.
-
-### Signing
-
-The release keystore is **not** included in this repository and must be kept privately.
-Android only installs an update over an existing installation if it is signed with the same key,
-so every future release must be signed with that same keystore.
-
-To sign, put the keystore at `keystore/solarsystemlive.jks` and its password in
-`keystore/keystore-password.txt` (key alias `solarsystemlive`), or set `KS`, `KS_PASS_FILE` and
-`KS_ALIAS`. Without them, `build.sh` writes an unsigned `SolarSystemLive-unsigned.apk`.
-
-## Attribution
-
-Planet textures: Solar System Scope (https://www.solarsystemscope.com/textures/), CC BY 4.0
+No license has been chosen for this project yet, so by default all rights are reserved by the
+copyright holder. The planet textures are an exception: they are by Solar System Scope and licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
