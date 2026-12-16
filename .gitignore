@@ -1,0 +1,30 @@
+# Signing secrets - never commit
+keystore/
+*.jks
+*.keystore
+*.p12
+*password*
+*.pem
+*.key
+
+# Built packages
+*.apk
+*.apk.*
+*.idsig
+*.aab
+
+# Build and scratch output
+work/
+verify/
+before/
+src-v1.1-broken/
+/page_*.tsx
+/page_*.txt
+apt.log
+node_modules/
+dist/
+build/
+
+# OS / editor
+.DS_Store
+*.swp
