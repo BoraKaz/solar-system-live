@@ -1,6 +1,6 @@
 # Solar System Live: user guide
 
-This guide describes version 1.1.1 of the Android app and the matching web app. The interface is the
+This guide describes version 1.2.0 of the Android app and the matching web app. The interface is the
 same in both; Sky View's phone sensors and location permission are meant for the Android app.
 
 ## Screen layout
@@ -10,7 +10,7 @@ same in both; Sky View's phone sensors and location permission are meant for the
   outside 1800–2050, a warning says the positions are less reliable.
 - **Top right: action buttons.**
   - 🔍 **Search**: search and browse objects.
-  - **Display**: show or hide objects, labels, orbit lines and choose the distance scale.
+  - **Display**: show or hide objects, labels, orbit lines, choose the distance scale and the language.
   - **Reset view**: return the camera to the default overview.
   - 🌐 **Sky View**: enter or leave Sky View.
   - ⓘ **About**: a short description and the texture credits.
@@ -93,14 +93,44 @@ Tap the **Display** button:
   - **True scale** uses distances proportional to the real ones.
 - **Show tips again** brings back the welcome card.
 
+## Language
+
+The app starts in **English**. To change the language, open **Display** and choose one under
+**Language**:
+
+- **Auto (device language)** uses the phone's (or browser's) language if it is one of the supported
+  languages, otherwise English.
+- **English**, **Русский** (Russian), **עברית** (Hebrew), **Español** (Spanish), **Deutsch** (German),
+  **Français** (French).
+
+The choice is remembered on the device. The language applies to the whole interface: menus, buttons,
+Sky View hints and readouts, the clock's date format, object names and types, and the names of
+constellations and bright stars. With Hebrew the interface switches to a right-to-left layout.
+The short descriptions in the info panel stay in English.
+
 ## Sky View
 
 Sky View puts the camera at your position on Earth and looks in the direction your phone is pointing.
 The Sun, Moon and planets appear where they are in the real sky at that moment, and the horizon,
-compass points (N, NE, E, …) and an altitude/azimuth grid are drawn on top. The readout shows the
+compass points (N, NE, E, …) and an altitude/azimuth grid are drawn on top. The background stars are
+the real stars of the night sky, sized by brightness. The readout shows the
 altitude and azimuth the phone is aimed at.
 
 ![Sky View looking toward the Sun](images/sky-view-sun.png)
+
+### Constellations
+
+Sky View draws all 88 constellations as thin lines between their stars, with each constellation's
+name (for example *Ursa Major* and *Ursa Minor*), and names 91 of the brightest stars, such as
+Polaris, Sirius and Vega. Names follow the app language (see [Language](#language)); in English the
+constellations use their Latin names. Labels are placed so they don't cover the planets or the
+controls, and some are left out when the view is crowded.
+
+![Sky View looking north: Ursa Major and Ursa Minor around Polaris](images/sky-view-constellations.png)
+
+- **Turn constellations on or off:** tap the **Constellations** button (the icon of connected stars)
+  in the Sky View panel. It is on by default, and the choice is remembered. The stars themselves
+  stay visible either way.
 
 - **Enter:** tap the 🌐 **Sky View** button in the top right.
 - **Look around:** on a phone, just point the phone; the view follows its direction. If no orientation
@@ -133,6 +163,9 @@ Positions in Sky View were checked against JPL Horizons for Jerusalem and agreed
 
 - **Earth satellites are not live.** The ISS, Hubble and the satellite shells follow representative
   orbits, not real-time tracking data.
+- **Star positions are J2000.** Precession since 2000 (about 0.4° by 2026) and atmospheric
+  refraction are not applied, and the compass uses true north, not magnetic north.
+- **Object descriptions stay in English** in every language.
 - **Sky View always shows a dark sky.** There is no daytime sky colour, even when the Sun is up.
 - **Links in About don't open.** Tapping the Solar System Scope or CC BY 4.0 links in the About panel
   does nothing in the Android app.

@@ -40,7 +40,7 @@ npm install esbuild react@18 react-dom@18
 `build-web.sh` runs:
 
 ```sh
-esbuild web-src/main.tsx --bundle --minify --format=iife --target=es2019 \
+esbuild web-src/main.tsx --bundle --minify --jsx=automatic --format=iife --target=es2019 \
   --alias:grok/canvas=./web-src/shim.ts --define:process.env.NODE_ENV='"production"' \
   --outfile=web-src/www/app.js
 ```
@@ -136,8 +136,8 @@ The version is set in `project/AndroidManifest.xml`:
 
 ```xml
 <manifest ...
-    android:versionCode="3"
-    android:versionName="1.1.1">
+    android:versionCode="4"
+    android:versionName="1.2.0">
 ```
 
 - `versionCode` is an integer that must increase with every release.

@@ -9,13 +9,14 @@ It is written as a hand-made WebGL web app (no 3D framework) and is available in
 - **Web app:** open `web-src/www/index.html` in any modern browser with WebGL.
 - **Android app:** a small native WebView app that bundles the same web app and works fully offline.
 
-Current Android version: **1.1.1** (versionCode 3), package `com.boriskats.solarsystem`,
+Current Android version: **1.2.0** (versionCode 4), package `com.boriskats.solarsystem`,
 requires Android 7.0 (API 24) or newer, target SDK 35.
 
 <p float="left">
   <img src="docs/images/overview-portrait.png" width="260" alt="Overview of the solar system in portrait mode">
   <img src="docs/images/info-sheet-portrait.png" width="260" alt="Jupiter with the info panel open">
   <img src="docs/images/sky-view-sun.png" width="260" alt="Sky View looking toward the Sun from Jerusalem">
+  <img src="docs/images/sky-view-constellations.png" width="420" alt="Sky View looking north with Ursa Major and Ursa Minor around Polaris">
 </p>
 
 ## Features
@@ -44,6 +45,12 @@ requires Android 7.0 (API 24) or newer, target SDK 35.
 - **Sky View:** stand at your location on Earth and point your phone; the view follows where the phone
   is aimed. Pointing down, you look through the Earth to the space on the other side. Uses the phone's
   orientation sensors and approximate location, with a manual coordinate entry (Jerusalem by default).
+- **Constellations (Sky View):** all 88 constellations are drawn as subtle lines between their real
+  stars, with names, and 91 bright stars are named. Sky View uses a real star catalog (about 5,000
+  stars down to magnitude 6). A **Constellations** button in the Sky View panel turns the lines and
+  names on or off.
+- **Languages:** English (default), Russian, Hebrew (right-to-left), Spanish, German and French,
+  chosen under **Display → Language**, with an **Auto (device language)** option.
 - **Phone-friendly interface:** works in portrait and landscape, with large touch targets.
 - **Visible status bar (Android):** the system status bar (clock, battery) stays visible, and the layout
   keeps clear of system bars and display cutouts.
@@ -52,8 +59,8 @@ requires Android 7.0 (API 24) or newer, target SDK 35.
 
 ## Download and install (Android)
 
-Download **SolarSystemLive-1.1.1.apk** from the
-[v1.1.1 release](https://github.com/BoraKaz/solar-system-live/releases/tag/v1.1.1).
+Download **SolarSystemLive-1.2.0.apk** from the
+[v1.2.0 release](https://github.com/BoraKaz/solar-system-live/releases/tag/v1.2.0).
 
 The app is not distributed through Google Play, so Android asks you to allow installing apps from
 outside the Play Store:
@@ -106,6 +113,8 @@ project/          Android project
   assets/www/     Bundled web app (index.html + app.js) loaded by the WebView
 web-src/          Web app source
   app.tsx         The app (React + WebGL), planet textures embedded as base64
+  skydata.ts      Star catalog, constellation lines and names (generated from d3-celestial data)
+  i18n.ts         Interface translations and object names for the six languages
   main.tsx        Entry point
   shim.ts         Small stand-in for the "grok/canvas" module the source imports
   www/            Built web app: open index.html in a browser
@@ -121,9 +130,12 @@ web-src/          Web app source
 - The Moon uses a truncated lunar series (ELP/Meeus), accurate to a few arcminutes.
 - Moons of other planets and small bodies use fixed orbits fitted to JPL Horizons data; spacecraft
   tracks are interpolated from JPL Horizons trajectory samples.
+- Stars, constellation lines, constellation names and star names: [d3-celestial](https://github.com/ofrohn/d3-celestial)
+  by Olaf Frohn, BSD-3-Clause. Its star catalog is based on Hipparcos.
 
 ## License
 
 The source code and documentation are released under the [MIT License](LICENSE), Copyright (c) 2026
 Boris Kats. The planet textures are an exception: they are by Solar System Scope and licensed
-under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The star and constellation data comes from
+d3-celestial and is BSD-3-Clause (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

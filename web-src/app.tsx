@@ -1,5 +1,7 @@
 
-import { useGrokTheme, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ChangeEvent, type KeyboardEvent, type ReactNode } from "grok/canvas";
+import { tr, readLangPref, resolveLang, isRtl, objName, localeOf, LANGS, LANG_NATIVE, LAYER_KEY, LABEL_KEY, HINTS, type Lang, type LangPref } from "./i18n";
+import { SKY_STARS, SKY_LINES, SKY_CONSTELLATIONS, SKY_STAR_NAMES } from "./skydata";
+import { useGrokTheme, useEffect, useRef, useState, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ChangeEvent, type KeyboardEvent, type ReactNode } from "grok/canvas";
 
 type V3 = [number, number, number];
 type ScaleMode = "log" | "true";
@@ -154,16 +156,19 @@ function toScene(p: V3, mode: ScaleMode): V3 {
   return mul(p, Math.log(1 + r / LOG_K) / r);
 }
 
-function fmtKm(km: number): string {
-  return Math.round(km).toLocaleString("en-US") + " km";
+const numLoc = (x: number, lang: Lang, digits?: number) => x.toLocaleString(localeOf(lang), digits === undefined ? undefined : { minimumFractionDigits: digits, maximumFractionDigits: digits });
+function fmtKm(km: number, lang: Lang = "en"): string {
+  return numLoc(Math.round(km), lang) + " " + tr(lang, "km");
 }
-function fmtAU(au: number): string {
-  return au.toFixed(au < 0.1 ? 5 : 3) + " AU";
+function fmtAU(au: number, lang: Lang = "en"): string {
+  const dg = au < 0.1 ? 5 : 3;
+  return numLoc(Number(au.toFixed(dg)), lang, dg) + " " + tr(lang, "au");
 }
-function fmtPeriod(days: number): string {
-  if (days < 400) return days.toFixed(1) + " days";
+function fmtPeriod(days: number, lang: Lang = "en"): string {
+  if (days < 400) return numLoc(Number(days.toFixed(1)), lang, 1) + " " + tr(lang, "days");
   const y = days / 365.25;
-  return y.toFixed(y < 20 ? 2 : 1) + " years (" + Math.round(days).toLocaleString("en-US") + " days)";
+  const dg = y < 20 ? 2 : 1;
+  return numLoc(Number(y.toFixed(dg)), lang, dg) + " " + tr(lang, "years") + " (" + numLoc(Math.round(days), lang) + " " + tr(lang, "days") + ")";
 }
 
 interface Cam { yaw: number; pitch: number; dist: number; target: V3 }
@@ -208,6 +213,10 @@ interface SimState {
     sensorSeen: number;
     absolute: boolean;
   };
+  /** Sky View: draw constellation lines, constellation names and bright-star names. */
+  constellations: boolean;
+  /** Active UI language (resolved from the language setting). */
+  lang: Lang;
 }
 
 type LabelCat = "planets" | "moons" | "dwarfs" | "small" | "craft";
@@ -218,6 +227,15 @@ const LABEL_CATS: { id: LabelCat; label: string }[] = [
   { id: "small", label: "Asteroids & comets" },
   { id: "craft", label: "Spacecraft" },
 ];
+const SMALL_TYPE_KEY: Record<string, string> = { "Asteroid": "tAsteroid", "Near-Earth asteroid": "tNea", "Dwarf planet": "tDwarf", "Comet": "tComet", "Meteoroid stream": "tStream" };
+const ESAT_TYPE_KEY: Record<string, string> = {
+  "Space station (representative orbit)": "tStation",
+  "Space telescope (representative orbit)": "tTelescope",
+  "Satellite constellation (representative)": "tSatConst",
+  "Navigation satellites (representative)": "tNav",
+  "Geostationary orbit (representative)": "tGeo",
+};
+
 function defaultLabels(): Record<LabelCat, boolean> {
   return { planets: true, moons: true, dwarfs: true, small: true, craft: true };
 }
@@ -492,6 +510,24 @@ export default function SolarSystemLive() {
   const [latText, setLatText] = useState("31.77");
   const [lonText, setLonText] = useState("35.21");
   const [skySensor, setSkySensor] = useState<"waiting" | "sensor" | "none">("waiting");
+  const [langPref, setLangPref] = useState<LangPref>(() => readLangPref());
+  const [devLangTick, setDevLangTick] = useState(0);
+  const lang: Lang = useMemo(() => resolveLang(langPref), [langPref, devLangTick]);
+  const t = (key: string, vars?: Record<string, string | number>) => tr(lang, key, vars);
+  const nm = (key: string, fallback: string) => objName(lang, key, fallback);
+  const rtl = isRtl(lang);
+  useEffect(() => {
+    const onLang = () => setDevLangTick((x: number) => x + 1);
+    window.addEventListener("languagechange", onLang);
+    return () => window.removeEventListener("languagechange", onLang);
+  }, []);
+  useEffect(() => {
+    try { document.documentElement.lang = lang; document.documentElement.dir = isRtl(lang) ? "rtl" : "ltr"; } catch { /* ignore */ }
+  }, [lang]);
+  const chooseLang = (p: LangPref) => { setLangPref(p); try { localStorage.setItem("ssl_lang", p); } catch { /* ignore */ } };
+  const [constellationsOn, setConstellationsOn] = useState(() => {
+    try { return localStorage.getItem("ssl_constellations") !== "0"; } catch { return true; }
+  });
   const skyOnRef = useRef(false);
   skyOnRef.current = skyOn;
   const sheetDragRef = useRef<{ y0: number; x0: number; t0: number; moved: boolean } | null>(null);
@@ -525,6 +561,8 @@ export default function SolarSystemLive() {
     anim: null,
     uiSel: null,
     savedMode: null,
+    lang: resolveLang(readLangPref()),
+    constellations: (() => { try { return localStorage.getItem("ssl_constellations") !== "0"; } catch { return true; } })(),
     sky: { on: false, lat: 31.77, lon: 35.21, mode: "drag", q: null, qTarget: null, dragAz: 180, dragAlt: 25, heading: 180, alt: 25, sensorSeen: 0, absolute: false },
   });
   const selectedRef = useRef<string | null>(null);
@@ -537,6 +575,8 @@ export default function SolarSystemLive() {
   useEffect(() => { sim.current.layers = layers; }, [layers]);
   useEffect(() => { sim.current.labels = labelCats; }, [labelCats]);
   useEffect(() => { sim.current.showOrbits = showOrbits; }, [showOrbits]);
+  useEffect(() => { sim.current.constellations = constellationsOn; }, [constellationsOn]);
+  useEffect(() => { sim.current.lang = lang; }, [lang]);
   useEffect(() => { if (selected) setSheetSnap("half"); }, [selected]);
   useEffect(() => {
     const onResize = () => setLand(window.innerWidth > window.innerHeight && window.innerHeight < 560);
@@ -1067,6 +1107,41 @@ export default function SolarSystemLive() {
       gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
     }
 
+    // ---------- Real star catalog and constellations (Sky View) ----------
+    // J2000 equatorial RA/Dec -> unit vector in the J2000 ecliptic scene frame.
+    const skyDir = (raDeg: number, decDeg: number): V3 => {
+      const ra = raDeg * D2R, dec = decDeg * D2R;
+      return eqToEcl([Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)]);
+    };
+    const SKY_STAR_DIST = 1500; // AU from the Sun; parallax from Earth is < 0.04 deg, inside the far plane (2000)
+    const catCount = SKY_STARS.length / 4;
+    const catDirs: V3[] = [];
+    const catBuf = gl.createBuffer();
+    {
+      const arr = new Float32Array(catCount * 8);
+      for (let i = 0; i < catCount; i++) {
+        const d = skyDir(SKY_STARS[i * 4], SKY_STARS[i * 4 + 1]);
+        catDirs.push(d);
+        const m = SKY_STARS[i * 4 + 2], bv = SKY_STARS[i * 4 + 3];
+        // Simple B-V colour tint: blue-white for hot stars, orange for cool ones.
+        const t = Math.max(-0.3, Math.min(1.8, bv));
+        const col: V3 = t < 0.0 ? [0.72, 0.82, 1] : t < 0.4 ? [0.84, 0.9, 1] : t < 0.8 ? [1, 0.98, 0.93] : t < 1.3 ? [1, 0.9, 0.75] : [1, 0.8, 0.62];
+        const size = Math.max(1.5, Math.min(10, 2.0 + (6.0 - m) * 0.95));
+        const alpha = Math.max(0.4, Math.min(1, 1.02 - (m - 0.5) * 0.09));
+        arr.set([d[0] * SKY_STAR_DIST, d[1] * SKY_STAR_DIST, d[2] * SKY_STAR_DIST, col[0], col[1], col[2], alpha, size], i * 8);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, catBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    }
+    const catSegs: { id: string; segs: number[] }[] = SKY_LINES.split(";").map((part) => {
+      const c = part.indexOf(":");
+      return { id: part.slice(0, c), segs: part.slice(c + 1).split(",").map(Number) };
+    });
+    const catRank: Record<string, number> = {};
+    for (const c of SKY_CONSTELLATIONS) catRank[c.id] = c.rank;
+    const catLabels = SKY_CONSTELLATIONS.map((c) => ({ ...c, dir: skyDir(c.ra, c.dec) }));
+    const catStarNames = SKY_STAR_NAMES.map(([i, names, mag]) => ({ i, names, mag, dir: catDirs[i] }));
+
     // ---------- Camera ----------
     interface Basis { eye: V3; fwd: V3; right: V3; up: V3; f: number }
     let skyFrame: { eye: V3; fwd: V3; right: V3; up: V3; f: number; north: V3; upv: V3; east: V3 } | null = null;
@@ -1197,10 +1272,16 @@ export default function SolarSystemLive() {
     };
 
     const lastClock = { text: "" };
-    const fmtClock = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" });
-    const fmtDate2 = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-    const fmtTime2 = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    const fmtUtc = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    // Date formats follow the app language ("auto" included); rebuilt when the language changes.
+    const fmtCache: { lang: string; date2: Intl.DateTimeFormat; time2: Intl.DateTimeFormat; utc: Intl.DateTimeFormat } = { lang: "", date2: null as unknown as Intl.DateTimeFormat, time2: null as unknown as Intl.DateTimeFormat, utc: null as unknown as Intl.DateTimeFormat };
+    const ensureFmts = () => {
+      if (fmtCache.lang === s.lang) return;
+      const loc = localeOf(s.lang);
+      fmtCache.lang = s.lang;
+      fmtCache.date2 = new Intl.DateTimeFormat(loc, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+      fmtCache.time2 = new Intl.DateTimeFormat(loc, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      fmtCache.utc = new Intl.DateTimeFormat(loc, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    };
 
     const OUTER_MOON: Record<string, number> = { mars: 23458.7, jupiter: 1882842, saturn: 3563224, uranus: 583393, neptune: 354768, pluto: 19594 };
     const moonRelKm = (m: SatMoon, jd: number): V3 => keplerPos(m.a, m.e, m.i, m.om, m.w, m.M0 + m.n * (jd - MOON_EPOCH));
@@ -1502,7 +1583,7 @@ export default function SolarSystemLive() {
 
       // Stars
       gl.useProgram(pointProg.p);
-      gl.bindBuffer(gl.ARRAY_BUFFER, starBuf);
+      gl.bindBuffer(gl.ARRAY_BUFFER, s.sky.on ? catBuf : starBuf);
       useAttrs(3);
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 12);
@@ -1510,7 +1591,7 @@ export default function SolarSystemLive() {
       gl.uniformMatrix4fv(pointProg.u("uVP"), false, VP);
       gl.uniform1f(pointProg.u("uDpr"), Math.min(dpr, 1.5));
       gl.uniform1i(pointProg.u("uShape"), 3);
-      gl.drawArrays(gl.POINTS, 0, N_STARS);
+      gl.drawArrays(gl.POINTS, 0, s.sky.on ? catCount : N_STARS);
 
       // Sun glow (additive, behind everything solid)
       const sunRel = rel([0, 0, 0]);
@@ -1893,21 +1974,21 @@ export default function SolarSystemLive() {
         const pr = it.rr * b.f / q.z;
         hits.push({ key: it.key, x: q.x, y: q.y, r: Math.max(pr + 7, it.occl ? 16 : 12) });
         if (selKey === it.key && pr < 36) ringAt(q.x, q.y, pr);
-        if (it.label || selKey === it.key) labs.push({ key: it.key, name: it.name, x: q.x, y: q.y, r: pr, pri: selKey === it.key ? 0 : it.occl ? 1 : 3, strong: it.occl });
+        if (it.label || selKey === it.key) labs.push({ key: it.key, name: objName(s.lang, it.key, it.name), x: q.x, y: q.y, r: pr, pri: selKey === it.key ? 0 : it.occl ? 1 : 3, strong: it.occl });
       }
       for (const v of visEsat) {
         const q = project(v.c, b);
         if (!q || hidden(v.c, "")) continue;
         hits.push({ key: v.key, x: q.x, y: q.y, r: 12 });
         if (selKey === v.key) ringAt(q.x, q.y, 4);
-        labs.push({ key: v.key, name: v.name, x: q.x, y: q.y, r: 4, pri: selKey === v.key ? 0 : 2, strong: false });
+        labs.push({ key: v.key, name: objName(s.lang, v.key, v.name), x: q.x, y: q.y, r: 4, pri: selKey === v.key ? 0 : 2, strong: false });
       }
       for (const v of visCraft) {
         const q = project(v.c, b);
         if (!q || hidden(v.c, "")) continue;
         hits.push({ key: v.key, x: q.x, y: q.y, r: 14 });
         if (selKey === v.key) ringAt(q.x, q.y, 7);
-        labs.push({ key: v.key, name: v.name, x: q.x, y: q.y, r: 7, pri: selKey === v.key ? 0 : 2, strong: false });
+        labs.push({ key: v.key, name: objName(s.lang, v.key, v.name), x: q.x, y: q.y, r: 7, pri: selKey === v.key ? 0 : 2, strong: false });
       }
       if (L.showers) {
         for (const sb of SMALL) {
@@ -1915,7 +1996,7 @@ export default function SolarSystemLive() {
           const q = project(s.sceneReg[sb.key], b);
           if (!q) continue;
           hits.push({ key: sb.key, x: q.x, y: q.y, r: 12 });
-          if (selKey === sb.key) { ringAt(q.x, q.y, 3); labs.push({ key: sb.key, name: sb.name, x: q.x, y: q.y, r: 3, pri: 0, strong: false }); }
+          if (selKey === sb.key) { ringAt(q.x, q.y, 3); labs.push({ key: sb.key, name: objName(s.lang, sb.key, sb.name), x: q.x, y: q.y, r: 3, pri: 0, strong: false }); }
         }
       }
       s.hits = hits;
@@ -2031,6 +2112,35 @@ export default function SolarSystemLive() {
           octx.stroke();
           octx.setLineDash([]);
         };
+        // Constellation stick figures (behind the grid and horizon lines)
+        if (s.constellations) {
+          octx.lineCap = "round";
+          for (const c of catSegs) {
+            const rank = catRank[c.id] || 3;
+            octx.strokeStyle = rank === 1 ? "rgba(150,185,255,0.42)" : rank === 2 ? "rgba(150,185,255,0.34)" : "rgba(150,185,255,0.27)";
+            octx.lineWidth = rank === 1 ? 1.2 : 1;
+            octx.beginPath();
+            for (let i = 0; i < c.segs.length; i += 2) {
+              let a = catDirs[c.segs[i]], b2 = catDirs[c.segs[i + 1]];
+              let za = dot(a, k.fwd), zb = dot(b2, k.fwd);
+              const ZN = 0.05;
+              if (za < ZN && zb < ZN) continue;
+              if (za < ZN) { const t = (ZN - za) / (zb - za); a = norm(add(a, mul(sub(b2, a), t))); za = ZN; }
+              else if (zb < ZN) { const t = (ZN - zb) / (za - zb); b2 = norm(add(b2, mul(sub(a, b2), t))); zb = ZN; }
+              const pa = projDir(a), pb = projDir(b2);
+              if (!pa || !pb) continue;
+              if (Math.max(pa.x, pb.x) < -20 || Math.min(pa.x, pb.x) > W + 20 || Math.max(pa.y, pb.y) < -20 || Math.min(pa.y, pb.y) > H + 20) continue;
+              // leave a small gap around each star so the line does not cover it
+              const dx = pb.x - pa.x, dy = pb.y - pa.y, dl = Math.hypot(dx, dy);
+              const gap = Math.min(5, dl * 0.2);
+              if (dl < 2 * gap + 0.5) continue;
+              const ux = dx / dl, uy = dy / dl;
+              octx.moveTo(pa.x + ux * gap, pa.y + uy * gap);
+              octx.lineTo(pb.x - ux * gap, pb.y - uy * gap);
+            }
+            octx.stroke();
+          }
+        }
         // ground shading: tint everything below the horizon slightly
         const below = s.sky.alt < 0;
         if (below) { octx.fillStyle = "rgba(40,30,20,0.10)"; octx.fillRect(0, 0, W, H); }
@@ -2040,7 +2150,8 @@ export default function SolarSystemLive() {
         // horizon
         curve((t) => altAzDir(0, t * Math.PI * 2), 360, "rgba(150,230,170,0.75)", 1.8);
         // compass labels along the horizon
-        const compass: [string, number][] = [["N", 0], ["NE", 45], ["E", 90], ["SE", 135], ["S", 180], ["SW", 225], ["W", 270], ["NW", 315]];
+        const compassNames = tr(s.lang, "compass").split(",");
+        const compass: [string, number][] = compassNames.map((nm, i) => [nm, i * 45] as [string, number]);
         octx.textAlign = "center";
         octx.textBaseline = "middle";
         for (const [nm, az] of compass) {
@@ -2062,6 +2173,84 @@ export default function SolarSystemLive() {
           octx.fillStyle = "rgba(160,185,235,0.55)";
           octx.fillText((alt > 0 ? "+" : "") + alt + "°", q.x + 12, q.y - 6);
         }
+        // Constellation names and names of bright stars
+        if (s.constellations) {
+          const boxes: { x: number; y: number; w: number; h: number }[] = placed.slice();
+          const overlaps = (bx: { x: number; y: number; w: number; h: number }) =>
+            boxes.some((p) => bx.x < p.x + p.w && bx.x + bx.w > p.x && bx.y < p.y + p.h && bx.y + bx.h > p.y) ||
+            obstacles.some((p) => bx.x < p.x + p.w && bx.x + bx.w > p.x && bx.y < p.y + p.h && bx.y + bx.h > p.y);
+          const shown: { kind: string; name: string; x: number; y: number }[] = [];
+          octx.textAlign = "center";
+          octx.textBaseline = "middle";
+          // Bright-star names first (they sit next to their star), brightest first.
+          octx.font = "500 10.5px " + fontFamily;
+          for (const st of catStarNames) {
+            const q = projDir(st.dir);
+            if (!q) continue;
+            const lg = s.lang;
+            const nm = st.names[lg] || st.names.en;
+            const tw = octx.measureText(nm).width;
+            const cands = [
+              { x: q.x + 7, y: q.y - 9, lx: q.x + 7, align: "left" as CanvasTextAlign },
+              { x: q.x + 7, y: q.y + 10, lx: q.x + 7, align: "left" as CanvasTextAlign },
+              { x: q.x - 7 - tw, y: q.y - 9, lx: q.x - 7, align: "right" as CanvasTextAlign },
+              { x: q.x - 7 - tw, y: q.y + 10, lx: q.x - 7, align: "right" as CanvasTextAlign },
+            ];
+            for (const c of cands) {
+              const bx = { x: c.x - 2, y: c.y - 7, w: tw + 4, h: 14 };
+              if (bx.x < 2 || bx.y < 2 || bx.x + bx.w > W - 2 || bx.y + bx.h > H - 2) continue;
+              if (overlaps(bx)) continue;
+              boxes.push(bx);
+              octx.textAlign = c.align;
+              octx.lineWidth = 3;
+              octx.strokeStyle = "rgba(2,4,14,0.7)";
+              octx.strokeText(nm, c.lx, c.y);
+              octx.fillStyle = "rgba(226,232,255,0.78)";
+              octx.fillText(nm, c.lx, c.y);
+              shown.push({ kind: "star", name: nm, x: q.x, y: q.y });
+              break;
+            }
+          }
+          // Constellation names at the label position supplied with the data.
+          octx.textAlign = "center";
+          const order = catLabels.map((c, i) => ({ c, i })).sort((a, b2) => a.c.rank - b2.c.rank || a.i - b2.i);
+          for (const { c } of order) {
+            const q = projDir(c.dir);
+            if (!q || q.x < 4 || q.x > W - 4 || q.y < 4 || q.y > H - 4) continue;
+            const nm = (c[s.lang] || c.en).toLocaleUpperCase(s.lang);
+            octx.font = (c.rank === 1 ? "600 12.5px " : "500 11.5px ") + fontFamily;
+            const spacing = 1.2;
+            let tw = 0;
+            for (const ch of nm) tw += octx.measureText(ch).width + spacing;
+            tw -= spacing;
+            let spot: { x: number; y: number; w: number; h: number } | null = null;
+            for (const dy of [0, -16, 16, -32, 32]) {
+              const bx = { x: q.x - tw / 2 - 4, y: q.y + dy - 8, w: tw + 8, h: 16 };
+              if (bx.x < 2 || bx.y < 2 || bx.x + bx.w > W - 2 || bx.y + bx.h > H - 2) continue;
+              if (overlaps(bx)) continue;
+              spot = bx;
+              break;
+            }
+            if (!spot) continue;
+            boxes.push(spot);
+            const cy = spot.y + 8;
+            octx.lineWidth = 3;
+            octx.strokeStyle = "rgba(2,4,14,0.65)";
+            octx.fillStyle = c.rank === 1 ? "rgba(176,200,255,0.92)" : "rgba(166,190,250,0.8)";
+            let x = q.x - tw / 2;
+            octx.textAlign = "left";
+            for (const ch of nm) {
+              octx.strokeText(ch, x, cy);
+              octx.fillText(ch, x, cy);
+              x += octx.measureText(ch).width + spacing;
+            }
+            shown.push({ kind: "constellation", name: nm, x: q.x, y: cy });
+          }
+          octx.textAlign = "left";
+          (window as unknown as { __skyLabels?: unknown }).__skyLabels = shown;
+        } else {
+          (window as unknown as { __skyLabels?: unknown }).__skyLabels = [];
+        }
         octx.textAlign = "left";
         // expose for tests
         const altAzOf = (pos: V3) => {
@@ -2074,12 +2263,14 @@ export default function SolarSystemLive() {
           viewAlt: s.sky.alt, viewAz: s.sky.heading, mode: s.sky.mode, lat: s.sky.lat, lon: s.sky.lon, simMs: s.simMs,
           sun: altAzOf([0, 0, 0]), moon: altAzOf(moonScene),
           planets: Object.fromEntries(BODIES.map((bd) => [bd.key, altAzOf(P.helio[bd.key])])),
+          constellations: s.constellations, lang: s.lang,
+          starAltAz: (i: number) => { const d = catDirs[i]; return { alt: Math.asin(Math.max(-1, Math.min(1, dot(d, k.upv)))) / D2R, az: (Math.atan2(dot(d, k.east), dot(d, k.north)) / D2R + 360) % 360 }; },
         };
         const rd = wrap ? wrap.querySelector("[data-sky-readout]") : null;
         if (rd) {
           const az = s.sky.heading;
-          const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-          const txt = "Alt " + (s.sky.alt >= 0 ? "+" : "") + s.sky.alt.toFixed(1) + "°  ·  Az " + az.toFixed(1) + "° " + dirs[Math.round(az / 45) % 8];
+          const dirs = tr(s.lang, "compass").split(",");
+          const txt = tr(s.lang, "altShort") + " " + (s.sky.alt >= 0 ? "+" : "") + s.sky.alt.toFixed(1) + "°  ·  " + tr(s.lang, "azShort") + " " + az.toFixed(1) + "° " + dirs[Math.round(az / 45) % 8];
           if (rd.textContent !== txt) rd.textContent = txt;
         }
       }
@@ -2088,9 +2279,9 @@ export default function SolarSystemLive() {
       if (clockRef.current) {
         const d = new Date(s.simMs);
         const yr = d.getUTCFullYear();
-        const txt = fmtClock.format(d) + "  ·  " + fmtUtc.format(d) + " UTC" + (yr < 1800 || yr > 2050 ? "  ·  outside 1800–2050, positions less reliable" : "");
+        ensureFmts();
+        const txt = s.lang + "|" + d.getTime();
         if (txt !== lastClock.text) {
-          clockRef.current.textContent = txt;
           lastClock.text = txt;
           const root = wrap;
           if (root) {
@@ -2098,10 +2289,10 @@ export default function SolarSystemLive() {
             const bEl = root.querySelector("[data-clock-time]");
             const c = root.querySelector("[data-clock-utc]");
             const wEl = root.querySelector("[data-clock-warn]") as HTMLElement | null;
-            if (a) a.textContent = fmtDate2.format(d);
-            if (bEl) bEl.textContent = fmtTime2.format(d);
-            if (c) c.textContent = fmtUtc.format(d) + " UTC";
-            if (wEl) wEl.style.display = yr < 1800 || yr > 2050 ? "inline" : "none";
+            if (a) a.textContent = fmtCache.date2.format(d);
+            if (bEl) bEl.textContent = fmtCache.time2.format(d);
+            if (c) c.textContent = fmtCache.utc.format(d) + " UTC";
+            if (wEl) { wEl.style.display = yr < 1800 || yr > 2050 ? "inline" : "none"; const wt = tr(s.lang, "outsideRange"); if (wEl.textContent !== wt) wEl.textContent = wt; }
           }
         }
       }
@@ -2116,16 +2307,16 @@ export default function SolarSystemLive() {
         };
         if (sel === "sun") {
           set("sun", "—");
-          set("earth", fmtAU(len(P.helio.earth)) + "  (" + fmtKm(len(P.helio.earth) * AU_KM) + ")");
+          set("earth", fmtAU(len(P.helio.earth), s.lang) + "  (" + fmtKm(len(P.helio.earth) * AU_KM, s.lang) + ")");
         } else {
           const hp = P.helio[sel] || s.helioReg[sel];
           if (hp) {
             const rs = len(hp);
-            set("sun", fmtAU(rs) + "  (" + fmtKm(rs * AU_KM) + ")");
+            set("sun", fmtAU(rs, s.lang) + "  (" + fmtKm(rs * AU_KM, s.lang) + ")");
             if (sel === "earth") set("earth", "—");
             else {
               const de = len(sub(hp, P.helio.earth));
-              set("earth", fmtAU(de) + "  (" + fmtKm(de * AU_KM) + ")");
+              set("earth", fmtAU(de, s.lang) + "  (" + fmtKm(de * AU_KM, s.lang) + ")");
             }
           }
         }
@@ -2322,37 +2513,40 @@ export default function SolarSystemLive() {
   interface SelInfo { name: string; type: string; fact: string; color: string; period?: string; note?: string; radiusKm?: number }
   const selInfo: SelInfo | null = (() => {
     if (!selected) return null;
-    if (selected === "sun") return { name: "Sun", type: "Star", fact: SUN_FACT, color: "#ffd35a" };
-    if (selected === "moon") return { name: "Moon", type: "Natural satellite of Earth", fact: MOON.fact, color: MOON.color, period: fmtPeriod(MOON.periodDays) + " around Earth" };
-    if (selBody) return { name: selBody.name, type: selBody.key === "pluto" ? "Dwarf planet" : "Planet", fact: selBody.fact, color: selBody.color, period: fmtPeriod(selBody.periodDays), radiusKm: selBody.radiusKm };
+    const aroundEarth = t("around", { p: nm("earth", "Earth") });
+    if (selected === "sun") return { name: nm("sun", "Sun"), type: t("tStar"), fact: SUN_FACT, color: "#ffd35a" };
+    if (selected === "moon") return { name: nm("moon", "Moon"), type: t("tMoonEarth"), fact: MOON.fact, color: MOON.color, period: fmtPeriod(MOON.periodDays, lang) + aroundEarth };
+    if (selBody) return { name: nm(selBody.key, selBody.name), type: selBody.key === "pluto" ? t("tDwarf") : t("tPlanet"), fact: selBody.fact, color: selBody.color, period: fmtPeriod(selBody.periodDays, lang), radiusKm: selBody.radiusKm };
     const m = SAT_MOONS.find((x) => x.key === selected);
     if (m) {
-      const pn = (BODIES.find((b) => b.key === m.parent) as Body).name;
-      return { name: m.name, type: "Natural satellite of " + pn, fact: m.fact, color: m.color, period: fmtPeriod(m.period) + " around " + pn, note: "Approximate: fixed orbit fitted to JPL Horizons on 16 Dec 2026. Distance from its planet: " + Math.round(m.a).toLocaleString("en-US") + " km." };
+      const pb = BODIES.find((b) => b.key === m.parent) as Body;
+      const pn = nm(pb.key, pb.name);
+      return { name: nm(m.key, m.name), type: t("tMoonOf", { p: pn }), fact: m.fact, color: m.color, period: fmtPeriod(m.period, lang) + t("around", { p: pn }), note: t("noteMoon", { km: numLoc(Math.round(m.a), lang), kmu: t("km") }) };
     }
     const sb = SMALL.find((x) => x.key === selected);
-    if (sb) return { name: sb.name, type: sb.type, fact: sb.fact, color: sb.color, period: fmtPeriod(sb.period), note: sb.group === "showers" ? "The marker shows the parent body; the band follows its orbit." : "From JPL orbital elements at 16 Dec 2026, propagated on a fixed orbit (approximate)." };
+    if (sb) return { name: nm(sb.key, sb.name), type: t(SMALL_TYPE_KEY[sb.type] || sb.type), fact: sb.fact, color: sb.color, period: fmtPeriod(sb.period, lang), note: sb.group === "showers" ? t("noteShower") : t("noteSmall") };
     const c = CRAFT.find((x) => x.key === selected);
-    if (c) return { name: c.name, type: "Spacecraft", fact: c.fact, color: c.color, note: "Approximate: interpolated from JPL Horizons trajectory samples, 2024–2029." };
+    if (c) return { name: nm(c.key, c.name), type: t("tCraft"), fact: c.fact, color: c.color, note: t("noteCraft") };
     const es = EARTH_SATS.find((x) => x.key === selected);
-    if (es) return { name: es.name, type: es.type, fact: es.fact, color: es.color, period: fmtPeriod(es.periodDays) + " around Earth", note: "Altitude about " + Math.round(es.aKm - 6371).toLocaleString("en-US") + " km. Distances from Earth in close-up view are exaggerated." };
+    if (es) return { name: nm(es.key, es.name), type: t(ESAT_TYPE_KEY[es.type] || es.type), fact: es.fact, color: es.color, period: fmtPeriod(es.periodDays, lang) + aroundEarth, note: t("noteSat", { km: numLoc(Math.round(es.aKm - 6371), lang), kmu: t("km") }) };
     return null;
   })();
   const selName = selInfo ? selInfo.name : "";
+
   const selFact = selInfo ? selInfo.fact : "";
   const selColor = selInfo ? selInfo.color : "#fff";
 
-  const jumpItems: { key: string; name: string; group: string }[] = [
-    { key: "sun", name: "Sun", group: "Star" },
-    ...BODIES.map((b) => ({ key: b.key, name: b.name, group: b.key === "pluto" ? "Dwarf planet" : "Planet" })),
-    { key: "moon", name: "Moon", group: "Moon" },
-    ...SAT_MOONS.map((m) => ({ key: m.key, name: m.name, group: "Moon of " + (BODIES.find((b) => b.key === m.parent) as Body).name })),
-    ...SMALL.map((b) => ({ key: b.key, name: b.name, group: b.type })),
-    ...CRAFT.map((c) => ({ key: c.key, name: c.name, group: "Spacecraft" })),
-    ...EARTH_SATS.map((e) => ({ key: e.key, name: e.name, group: "Earth satellite" })),
+  const jumpItems: { key: string; name: string; group: string; en: string }[] = [
+    { key: "sun", name: nm("sun", "Sun"), group: t("tStar"), en: "Sun" },
+    ...BODIES.map((b) => ({ key: b.key, name: nm(b.key, b.name), group: b.key === "pluto" ? t("tDwarf") : t("tPlanet"), en: b.name })),
+    { key: "moon", name: nm("moon", "Moon"), group: t("tMoon"), en: "Moon" },
+    ...SAT_MOONS.map((m) => { const pb = BODIES.find((b) => b.key === m.parent) as Body; return { key: m.key, name: nm(m.key, m.name), group: t("moonOf", { p: nm(pb.key, pb.name) }), en: m.name }; }),
+    ...SMALL.map((b) => ({ key: b.key, name: nm(b.key, b.name), group: t(SMALL_TYPE_KEY[b.type] || b.type), en: b.name })),
+    ...CRAFT.map((c) => ({ key: c.key, name: nm(c.key, c.name), group: t("tCraft"), en: c.name })),
+    ...EARTH_SATS.map((e) => ({ key: e.key, name: nm(e.key, e.name), group: t("tEarthSat"), en: e.name })),
   ];
   const q = query.trim().toLowerCase();
-  const jumpMatches = q ? jumpItems.filter((it) => it.name.toLowerCase().includes(q) || it.group.toLowerCase().includes(q)) : jumpItems;
+  const jumpMatches = q ? jumpItems.filter((it) => it.name.toLowerCase().includes(q) || it.en.toLowerCase().includes(q) || it.group.toLowerCase().includes(q)) : jumpItems;
   const jumpTo = (key: string) => {
     const m = SAT_MOONS.find((x) => x.key === key);
     const sb = SMALL.find((x) => x.key === key);
@@ -2423,22 +2617,23 @@ export default function SolarSystemLive() {
     chev: I(<path d="m9 6 6 6-6 6" />, 18),
   };
 
-  const speedText = (i: number) => (i === 0 ? "Real time" : SPEEDS[i].label.replace("/s", " / sec"));
-  const statusText = (playing ? (reverse ? "Rewinding" : "Running") : "Paused") + " · " + speedText(speedIdx) + (reverse && speedIdx > 0 ? " backward" : "");
+  const speedLabel = (i: number) => SPEEDS[i].label.replace("h", t("unitH")).replace("d", t("unitD")).replace("wk", t("unitWk")).replace("mo", t("unitMo")).replace("yr", t("unitYr"));
+  const speedText = (i: number) => (i === 0 ? t("realTime") : speedLabel(i).replace("/s", t("perSec")));
+  const statusText = (playing ? (reverse ? t("rewinding") : t("running")) : t("paused")) + " · " + speedText(speedIdx) + (reverse && speedIdx > 0 ? t("backward") : "");
 
   type Cat = { id: string; label: string; keys: string[] };
   const planetName = (k: string) => (BODIES.find((b) => b.key === k) as Body).name;
   const browseCats: Cat[] = [
-    { id: "planets", label: "Sun & planets", keys: ["sun", ...BODIES.filter((b) => b.key !== "pluto").map((b) => b.key), "moon"] },
-    { id: "dwarfs", label: "Dwarf planets", keys: [...BODIES.filter((b) => b.key === "pluto").map((b) => b.key), ...SMALL.filter((b) => b.group === "dwarfs").map((b) => b.key)] },
+    { id: "planets", label: t("sunPlanets"), keys: ["sun", ...BODIES.filter((b) => b.key !== "pluto").map((b) => b.key), "moon"] },
+    { id: "dwarfs", label: t("dwarfPlanets"), keys: [...BODIES.filter((b) => b.key === "pluto").map((b) => b.key), ...SMALL.filter((b) => b.group === "dwarfs").map((b) => b.key)] },
     ...(["mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto"] as string[])
-      .map((pk) => ({ id: "moons-" + pk, label: "Moons of " + planetName(pk), keys: SAT_MOONS.filter((m) => m.parent === pk).map((m) => m.key) }))
+      .map((pk) => ({ id: "moons-" + pk, label: t("moonsOf", { p: nm(pk, planetName(pk)) }), keys: SAT_MOONS.filter((m) => m.parent === pk).map((m) => m.key) }))
       .filter((c) => c.keys.length > 0),
-    { id: "asteroids", label: "Asteroids", keys: SMALL.filter((b) => b.group === "asteroids").map((b) => b.key) },
-    { id: "comets", label: "Comets", keys: SMALL.filter((b) => b.group === "comets").map((b) => b.key) },
-    { id: "showers", label: "Meteor showers", keys: SMALL.filter((b) => b.group === "showers").map((b) => b.key) },
-    { id: "craft", label: "Spacecraft", keys: CRAFT.map((c) => c.key) },
-    { id: "sats", label: "Earth satellites", keys: EARTH_SATS.map((e) => e.key) },
+    { id: "asteroids", label: t("asteroids"), keys: SMALL.filter((b) => b.group === "asteroids").map((b) => b.key) },
+    { id: "comets", label: t("comets"), keys: SMALL.filter((b) => b.group === "comets").map((b) => b.key) },
+    { id: "showers", label: t("meteorShowers"), keys: SMALL.filter((b) => b.group === "showers").map((b) => b.key) },
+    { id: "craft", label: t("spacecraft"), keys: CRAFT.map((c) => c.key) },
+    { id: "sats", label: t("earthSatellites"), keys: EARTH_SATS.map((e) => e.key) },
   ].filter((c) => c.keys.length > 0);
   const itemOf = (key: string) => jumpItems.find((it) => it.key === key) || { key, name: key, group: "" };
   const suggestions = q ? [...jumpMatches].sort((a, b) => {
@@ -2495,12 +2690,12 @@ export default function SolarSystemLive() {
   const safeRight = "env(safe-area-inset-right, 0px)";
 
   return (
-    <div ref={wrapRef} className="ssl-root" style={{ position: "relative", width: "100%", height: "var(--ssl-h, 100dvh)", minHeight: 320, overflow: "hidden", background: "#02030a", fontFamily: FONT, userSelect: "none", WebkitUserSelect: "none", color: "#eef1fa" }}>
+    <div ref={wrapRef} className="ssl-root" dir={rtl ? "rtl" : "ltr"} lang={lang} style={{ position: "relative", width: "100%", height: "var(--ssl-h, 100dvh)", minHeight: 320, overflow: "hidden", background: "#02030a", fontFamily: FONT, userSelect: "none", WebkitUserSelect: "none", color: "#eef1fa" }}>
       <style>{".ssl-root button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}.ssl-root input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:44px;margin:0}.ssl-root input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgba(255,255,255,0.22)}.ssl-root input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:13px;background:#ffd35a;margin-top:-11px;border:2px solid #1a1406;box-shadow:0 1px 4px rgba(0,0,0,.5)}.ssl-root input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,0.22)}.ssl-root input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:12px;background:#ffd35a;border:2px solid #1a1406}.ssl-root input[type=search]{-webkit-appearance:none}.ssl-scroll::-webkit-scrollbar{width:6px}.ssl-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px}"}</style>
       <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, touchAction: "none", cursor: "grab", display: "block" }} />
       <canvas ref={overlayRef} style={{ position: "absolute", inset: 0, pointerEvents: "none", display: "block" }} />
       {glFail && (
-        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#eef1fa", fontSize: 14, padding: 24, textAlign: "center" }}>This view needs WebGL, which is turned off or unavailable in this browser. Try another browser or enable hardware acceleration.</div>
+        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#eef1fa", fontSize: 14, padding: 24, textAlign: "center" }}>{t("webglFail")}</div>
       )}
 
       {/* Top bar: date/time + actions */}
@@ -2514,50 +2709,57 @@ export default function SolarSystemLive() {
             <span data-clock-utc="" style={{ fontVariantNumeric: "tabular-nums" }} />
             <span style={{ width: 3, height: 3, borderRadius: 2, background: "rgba(255,255,255,0.4)" }} />
             <span style={{ color: playing ? (reverse ? "#9fd0ff" : "#a8f0b8") : "#ffd98a" }}>{statusText}</span>
-            <span data-clock-warn="" style={{ display: "none", color: "#ffb38a" }}>outside 1800–2050, less reliable</span>
+            <span data-clock-warn="" style={{ display: "none", color: "#ffb38a" }}>{t("outsideRange")}</span>
           </div>
           <div ref={clockRef} style={{ display: "none" }} />
         </div>
         <div data-ui="" style={{ ...glass, padding: 4, display: "flex", gap: 4, pointerEvents: "auto", borderRadius: 18 }} onPointerDown={stop}>
-          <button style={iconBtn(jumpOpen)} aria-label="Search and browse" title="Search" onClick={() => (jumpOpen ? setJumpOpen(false) : openSearch())}>{icons.search}</button>
-          <button style={iconBtn(layersOpen)} aria-label="Display options" title="Display" onClick={() => { setLayersOpen((o: boolean) => !o); setJumpOpen(false); setAboutOpen(false); }}>{icons.layers}</button>
-          <button style={iconBtn(false)} aria-label="Reset view" title="Reset view" onClick={resetView}>{icons.reset}</button>
-          <button style={iconBtn(skyOn)} aria-label={skyOn ? "Exit Sky View" : "Sky View"} title="Sky View" onClick={() => (skyOn ? exitSky() : enterSky())}>{icons.sky}</button>
-          <button style={iconBtn(aboutOpen)} aria-label="About" title="About" onClick={() => { setAboutOpen((o: boolean) => !o); setJumpOpen(false); setLayersOpen(false); }}>{icons.info}</button>
+          <button style={iconBtn(jumpOpen)} aria-label={t("searchAndBrowse")} title={t("search")} onClick={() => (jumpOpen ? setJumpOpen(false) : openSearch())}>{icons.search}</button>
+          <button style={iconBtn(layersOpen)} aria-label={t("displayOptions")} title={t("display")} onClick={() => { setLayersOpen((o: boolean) => !o); setJumpOpen(false); setAboutOpen(false); }}>{icons.layers}</button>
+          <button style={iconBtn(false)} aria-label={t("resetView")} title={t("resetView")} onClick={resetView}>{icons.reset}</button>
+          <button style={iconBtn(skyOn)} aria-label={skyOn ? t("exitSkyView") : t("skyView")} title={t("skyView")} onClick={() => (skyOn ? exitSky() : enterSky())}>{icons.sky}</button>
+          <button style={iconBtn(aboutOpen)} aria-label={t("about")} title={t("about")} onClick={() => { setAboutOpen((o: boolean) => !o); setJumpOpen(false); setLayersOpen(false); }}>{icons.info}</button>
         </div>
       </div>
 
       {/* Sky View HUD */}
       {skyOn && (
         <>
-          <div data-ui="" onPointerDown={stop} style={{ ...glass, position: "absolute", left: "calc(8px + " + safeLeft + ")", top: "calc(" + (land ? 62 : 92) + "px + " + safeTop + ")", padding: "6px 8px 6px 12px", display: "flex", alignItems: "center", gap: 8, pointerEvents: "auto", borderRadius: 16, maxWidth: "calc(100% - 16px)" }}>
-            <div style={{ minWidth: 0 }}>
-              <div data-sky-readout="" style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }} />
+          <div data-ui="" onPointerDown={stop} dir="ltr" style={{ ...glass, position: "absolute", left: "calc(8px + " + safeLeft + ")", top: "calc(" + (land ? 62 : 92) + "px + " + safeTop + ")", padding: "6px 8px 6px 12px", display: "flex", alignItems: "center", gap: 8, pointerEvents: "auto", borderRadius: 16, maxWidth: "calc(100% - 16px)" }}>
+            <div dir={rtl ? "rtl" : "ltr"} style={{ minWidth: 0 }}>
+              <div data-sky-readout="" dir="ltr" style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }} />
               <div style={{ fontSize: 11, color: "rgba(214,223,250,0.7)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {(skySensor === "sensor" ? "Following phone direction" : "Drag to look") + " · " + (skyLocStatus === "gps" ? "Your location" : skyLocStatus === "locating" ? "Locating…" : "Location") + " " + sim.current.sky.lat.toFixed(2) + "°, " + sim.current.sky.lon.toFixed(2) + "°"}
+                {(skySensor === "sensor" ? t("followingPhone") : t("dragToLook")) + " · " + (skyLocStatus === "gps" ? t("yourLocation") : skyLocStatus === "locating" ? t("locating") : t("location")) + " " + sim.current.sky.lat.toFixed(2) + "°, " + sim.current.sky.lon.toFixed(2) + "°"}
               </div>
             </div>
-            <button style={iconBtn(skyLocOpen, 40)} aria-label="Change location" title="Location" onClick={() => setSkyLocOpen((o: boolean) => !o)}>{I(<><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.4" /></>, 20)}</button>
-            <button style={{ ...chip(true), minHeight: 40 }} onClick={exitSky} aria-label="Exit Sky View">Exit</button>
+            <button
+              style={{ ...iconBtn(constellationsOn, 40), ...(constellationsOn ? { color: ACCENT } : {}) }}
+              aria-label={t("constellations")}
+              aria-pressed={constellationsOn}
+              title={t("constellations")}
+              onClick={() => setConstellationsOn((c: boolean) => { try { localStorage.setItem("ssl_constellations", c ? "0" : "1"); } catch { /* ignore */ } return !c; })}
+            >{I(<><path d="M5 15.5 9.5 6.5 14 12 19 5" /><circle cx="5" cy="15.5" r="1.7" fill="currentColor" /><circle cx="9.5" cy="6.5" r="1.7" fill="currentColor" /><circle cx="14" cy="12" r="1.7" fill="currentColor" /><circle cx="19" cy="5" r="1.7" fill="currentColor" /><path d="M14 12 17.5 18" /><circle cx="17.5" cy="18" r="1.4" fill="currentColor" /></>, 20)}</button>
+            <button style={iconBtn(skyLocOpen, 40)} aria-label={t("changeLocation")} title={t("location")} onClick={() => setSkyLocOpen((o: boolean) => !o)}>{I(<><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.4" /></>, 20)}</button>
+            <button style={{ ...chip(true), minHeight: 40 }} onClick={exitSky} aria-label={t("exitSkyView")}>{t("exit")}</button>
           </div>
           {skyLocOpen && (
             <div data-ui="" onPointerDown={stop} style={{ ...glass, position: "absolute", zIndex: 35, background: "rgba(9,13,30,0.94)", left: "calc(8px + " + safeLeft + ")", top: "calc(" + (land ? 124 : 156) + "px + " + safeTop + ")", width: "min(340px, calc(100% - 16px))", padding: 14, pointerEvents: "auto", fontSize: 13.5 }}>
-              <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>Observer location</div>
+              <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{t("observerLocation")}</div>
               <div style={{ color: "rgba(214,223,250,0.72)", marginBottom: 8, lineHeight: 1.4 }}>
-                {skyLocStatus === "denied" ? "Location isn't available or was denied. Enter your coordinates (defaults to Jerusalem)." : skyLocStatus === "gps" ? "Using your device location." : "Enter latitude and longitude in degrees (north and east positive)."}
+                {skyLocStatus === "denied" ? t("locDenied") : skyLocStatus === "gps" ? t("locGps") : t("locEnter")}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
-                <label style={{ flex: 1, fontSize: 12, color: "rgba(214,223,250,0.7)" }}>Latitude
-                  <input value={latText} onChange={(e: ChangeEvent<HTMLInputElement>) => setLatText(e.target.value)} inputMode="decimal" aria-label="Latitude" style={{ width: "100%", boxSizing: "border-box", height: 44, marginTop: 4, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 12, color: "#eef1fa", padding: "0 10px", fontSize: 16, fontFamily: FONT }} />
+                <label style={{ flex: 1, fontSize: 12, color: "rgba(214,223,250,0.7)" }}>{t("latitude")}
+                  <input value={latText} onChange={(e: ChangeEvent<HTMLInputElement>) => setLatText(e.target.value)} inputMode="decimal" aria-label={t("latitude")} style={{ width: "100%", boxSizing: "border-box", height: 44, marginTop: 4, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 12, color: "#eef1fa", padding: "0 10px", fontSize: 16, fontFamily: FONT }} />
                 </label>
-                <label style={{ flex: 1, fontSize: 12, color: "rgba(214,223,250,0.7)" }}>Longitude
-                  <input value={lonText} onChange={(e: ChangeEvent<HTMLInputElement>) => setLonText(e.target.value)} inputMode="decimal" aria-label="Longitude" style={{ width: "100%", boxSizing: "border-box", height: 44, marginTop: 4, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 12, color: "#eef1fa", padding: "0 10px", fontSize: 16, fontFamily: FONT }} />
+                <label style={{ flex: 1, fontSize: 12, color: "rgba(214,223,250,0.7)" }}>{t("longitude")}
+                  <input value={lonText} onChange={(e: ChangeEvent<HTMLInputElement>) => setLonText(e.target.value)} inputMode="decimal" aria-label={t("longitude")} style={{ width: "100%", boxSizing: "border-box", height: 44, marginTop: 4, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 12, color: "#eef1fa", padding: "0 10px", fontSize: 16, fontFamily: FONT }} />
                 </label>
               </div>
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                <button style={{ ...chip(true), flex: 1 }} onClick={applyManualLocation}>Use these coordinates</button>
-                <button style={chip(false)} onClick={() => { setLatText("31.77"); setLonText("35.21"); }}>Jerusalem</button>
-                <button style={chip(false)} onClick={requestLocation}>Use my location</button>
+                <button style={{ ...chip(true), flex: 1 }} onClick={applyManualLocation}>{t("useCoords")}</button>
+                <button style={chip(false)} onClick={() => { setLatText("31.77"); setLonText("35.21"); }}>{t("jerusalem")}</button>
+                <button style={chip(false)} onClick={requestLocation}>{t("useMyLocation")}</button>
               </div>
             </div>
           )}
@@ -2567,20 +2769,20 @@ export default function SolarSystemLive() {
       {/* Bottom dock: time controls */}
       <div data-ui="" onPointerDown={stop} style={{ ...glass, position: "absolute", left: "calc(8px + " + safeLeft + ")", right: land && selected ? "calc(min(380px, 46%) + 16px + " + safeRight + ")" : "calc(8px + " + safeRight + ")", bottom: "calc(8px + " + safeBottom + ")", padding: land ? "4px 8px" : "6px 10px", display: "flex", flexDirection: land ? "row" : "column", alignItems: "center", gap: land ? 8 : 2, pointerEvents: "auto", borderRadius: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, width: land ? "auto" : "100%" }}>
-          <button style={iconBtn(!playing)} aria-label={playing ? "Pause" : "Play"} onClick={() => setPlaying((p: boolean) => !p)}>{playing ? icons.pause : icons.play}</button>
-          <button style={iconBtn(reverse)} aria-label="Reverse time" title="Reverse time" onClick={() => setReverse((r: boolean) => !r)}>{icons.reverse}</button>
+          <button style={iconBtn(!playing)} aria-label={playing ? t("pause") : t("play")} onClick={() => setPlaying((p: boolean) => !p)}>{playing ? icons.pause : icons.play}</button>
+          <button style={iconBtn(reverse)} aria-label={t("reverseTime")} title={t("reverseTime")} onClick={() => setReverse((r: boolean) => !r)}>{icons.reverse}</button>
           {!land && <div style={{ flex: 1, textAlign: "center", fontSize: 13, color: "rgba(226,233,255,0.9)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{speedText(speedIdx)}{reverse ? " ◀" : ""}</div>}
-          <button style={{ ...chip(false), minWidth: 60 }} onClick={goNow}>Now</button>
+          <button style={{ ...chip(false), minWidth: 60 }} onClick={goNow}>{t("now")}</button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 4, width: land ? "auto" : "100%", flex: land ? 1 : undefined, minWidth: 0 }}>
-          <button style={iconBtn(false, 40)} aria-label="Slower" onClick={() => setSpeedIdx((i: number) => Math.max(0, i - 1))}>{icons.minus}</button>
-          <input type="range" min={0} max={SPEEDS.length - 1} step={1} value={speedIdx} aria-label="Time speed" onChange={(e: ChangeEvent<HTMLInputElement>) => setSpeedIdx(Number(e.target.value))} style={{ flex: 1, minWidth: 60, width: land ? 150 : undefined }} />
-          <button style={iconBtn(false, 40)} aria-label="Faster" onClick={() => setSpeedIdx((i: number) => Math.min(SPEEDS.length - 1, i + 1))}>{icons.plus}</button>
+          <button style={iconBtn(false, 40)} aria-label={t("slower")} onClick={() => setSpeedIdx((i: number) => Math.max(0, i - 1))}>{icons.minus}</button>
+          <input type="range" min={0} max={SPEEDS.length - 1} step={1} value={speedIdx} aria-label={t("timeSpeed")} onChange={(e: ChangeEvent<HTMLInputElement>) => setSpeedIdx(Number(e.target.value))} style={{ flex: 1, minWidth: 60, width: land ? 150 : undefined }} />
+          <button style={iconBtn(false, 40)} aria-label={t("faster")} onClick={() => setSpeedIdx((i: number) => Math.min(SPEEDS.length - 1, i + 1))}>{icons.plus}</button>
           {land && <div style={{ fontSize: 12.5, minWidth: 70, textAlign: "center", color: "rgba(226,233,255,0.9)", whiteSpace: "nowrap" }}>{speedText(speedIdx)}{reverse ? " ◀" : ""}</div>}
         </div>
         {!land && (
           <div style={{ display: "flex", justifyContent: "space-between", width: "100%", padding: "0 4px", fontSize: 10.5, color: "rgba(210,220,250,0.55)" }}>
-            {SPEEDS.map((sp, i) => <span key={sp.label} onClick={() => setSpeedIdx(i)} style={{ color: i === speedIdx ? ACCENT : undefined, padding: "2px 2px", cursor: "pointer" }}>{sp.label}</span>)}
+            {SPEEDS.map((sp, i) => <span key={sp.label} onClick={() => setSpeedIdx(i)} style={{ color: i === speedIdx ? ACCENT : undefined, padding: "2px 2px", cursor: "pointer" }}>{speedLabel(i)}</span>)}
           </div>
         )}
       </div>
@@ -2600,20 +2802,20 @@ export default function SolarSystemLive() {
                   <div style={{ fontSize: 19, fontWeight: 650 as unknown as number, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{selName}</div>
                   <div style={{ fontSize: 12.5, color: "rgba(222,230,255,0.65)" }}>{selInfo.type}</div>
                 </div>
-                <button style={iconBtn(false, 44)} aria-label="Close details" onPointerDown={(e) => e.stopPropagation()} onClick={() => selectBody(null)}>{icons.close}</button>
+                <button style={iconBtn(false, 44)} aria-label={t("closeDetails")} onPointerDown={(e) => e.stopPropagation()} onClick={() => selectBody(null)}>{icons.close}</button>
               </div>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button style={{ ...chip(following), flex: 1 }} onPointerDown={(e) => e.stopPropagation()} onClick={toggleFollow} aria-pressed={following}>{icons.follow}{following ? "Following" : "Follow"}</button>
-                <button style={{ ...chip(false), flex: 1 }} onPointerDown={(e) => e.stopPropagation()} onClick={refocus}>{icons.focus}Focus</button>
+                <button style={{ ...chip(following), flex: 1 }} onPointerDown={(e) => e.stopPropagation()} onClick={toggleFollow} aria-pressed={following}>{icons.follow}{following ? t("following") : t("follow")}</button>
+                <button style={{ ...chip(false), flex: 1 }} onPointerDown={(e) => e.stopPropagation()} onClick={refocus}>{icons.focus}{t("focus")}</button>
               </div>
             </div>
             {!collapsed && (
               <div className="ssl-scroll" style={{ overflowY: "auto", padding: "4px 16px 8px", flex: 1, WebkitOverflowScrolling: "touch" }}>
                 <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 14, rowGap: 6 }}>
-                  <Row k={selected === "sun" ? "Earth–Sun" : "From Sun"} id={selected === "sun" ? "earth" : "sun"}>{""}</Row>
-                  {selected !== "sun" && <Row k="From Earth" id="earth">{""}</Row>}
-                  {selInfo.period && <Row k="Orbital period">{selInfo.period}</Row>}
-                  {selInfo.radiusKm && <Row k="Radius">{Math.round(selInfo.radiusKm).toLocaleString("en-US") + " km"}</Row>}
+                  <Row k={selected === "sun" ? t("earthSun") : t("fromSun")} id={selected === "sun" ? "earth" : "sun"}>{""}</Row>
+                  {selected !== "sun" && <Row k={t("fromEarth")} id="earth">{""}</Row>}
+                  {selInfo.period && <Row k={t("orbitalPeriod")}>{selInfo.period}</Row>}
+                  {selInfo.radiusKm && <Row k={t("radius")}>{numLoc(Math.round(selInfo.radiusKm), lang) + " " + t("km")}</Row>}
                 </div>
                 {(land || sheetSnap !== "peek") && <div style={{ marginTop: 10, color: "rgba(232,237,255,0.9)", lineHeight: 1.45, fontSize: 14.5 }}>{selFact}</div>}
                 {selInfo.note && (land || sheetSnap === "full") && <div style={{ marginTop: 8, fontSize: 12, color: "rgba(214,223,250,0.6)", lineHeight: 1.4 }}>{selInfo.note}</div>}
@@ -2629,15 +2831,15 @@ export default function SolarSystemLive() {
           top: "calc(8px + " + safeTop + ")", bottom: "calc(8px + " + safeBottom + ")",
           ...(land ? { right: "calc(8px + " + safeRight + ")", width: "min(420px, 60%)" } : { left: "calc(8px + " + safeLeft + ")", right: "calc(8px + " + safeRight + ")" }) }}>
           <div style={{ display: "flex", gap: 8, padding: 10, alignItems: "center" }}>
-            {browseCat && !q && <button style={iconBtn(false)} aria-label="Back to categories" onClick={() => setBrowseCat(null)}>{icons.back}</button>}
+            {browseCat && !q && <button style={iconBtn(false)} aria-label={t("backToCategories")} onClick={() => setBrowseCat(null)}>{icons.back}</button>}
             <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center" }}>
               <span style={{ position: "absolute", left: 12, color: "rgba(222,230,255,0.6)", display: "flex" }}>{icons.search}</span>
               <input type="search" autoFocus value={query} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
                 onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter" && suggestions.length) { jumpTo(suggestions[0].key); } if (e.key === "Escape") setJumpOpen(false); }}
-                placeholder="Search planets, moons, comets, spacecraft…" aria-label="Search"
+                placeholder={t("searchPlaceholder")} aria-label={t("search")}
                 style={{ width: "100%", boxSizing: "border-box", height: 46, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 14, color: "#eef1fa", padding: "0 12px 0 42px", fontSize: 16, fontFamily: FONT, outline: "none" }} />
             </div>
-            <button style={iconBtn(false)} aria-label="Close search" onClick={() => { setJumpOpen(false); setQuery(""); }}>{icons.close}</button>
+            <button style={iconBtn(false)} aria-label={t("closeSearch")} onClick={() => { setJumpOpen(false); setQuery(""); }}>{icons.close}</button>
           </div>
           <div className="ssl-scroll" style={{ overflowY: "auto", flex: 1, padding: "0 8px 10px", WebkitOverflowScrolling: "touch" }}>
             {q ? (
@@ -2645,7 +2847,7 @@ export default function SolarSystemLive() {
                 <button key={it.key} onClick={() => { jumpTo(it.key); setQuery(""); }} style={{ ...chip(selected === it.key), width: "100%", justifyContent: "space-between", minHeight: 50, borderRadius: 12, marginBottom: 4, background: selected === it.key ? "rgba(255,211,90,0.18)" : "rgba(255,255,255,0.04)" }}>
                   <span style={{ fontSize: 15 }}>{it.name}</span><span style={{ fontSize: 12, color: "rgba(214,223,250,0.6)", fontWeight: 400 }}>{it.group}</span>
                 </button>
-              )) : <div style={{ padding: 16, color: "rgba(214,223,250,0.7)" }}>No matches for “{query}”.</div>
+              )) : <div style={{ padding: 16, color: "rgba(214,223,250,0.7)" }}>{t("noMatches", { q: query })}</div>
             ) : browseCat ? (
               <>
                 <div style={{ padding: "4px 8px 8px", fontSize: 13, color: "rgba(214,223,250,0.7)" }}>{(browseCats.find((c) => c.id === browseCat) || { label: "" }).label}</div>
@@ -2658,7 +2860,7 @@ export default function SolarSystemLive() {
               </>
             ) : (
               <>
-                <div style={{ padding: "2px 8px 8px", fontSize: 13, color: "rgba(214,223,250,0.7)" }}>Browse by category</div>
+                <div style={{ padding: "2px 8px 8px", fontSize: 13, color: "rgba(214,223,250,0.7)" }}>{t("browseByCategory")}</div>
                 {browseCats.map((c) => (
                   <button key={c.id} onClick={() => setBrowseCat(c.id)} style={{ ...chip(false), width: "100%", justifyContent: "space-between", minHeight: 52, borderRadius: 12, marginBottom: 6 }}>
                     <span style={{ fontSize: 15 }}>{c.label}</span>
@@ -2677,30 +2879,37 @@ export default function SolarSystemLive() {
           top: "calc(66px + " + safeTop + ")", maxHeight: "calc(100% - 150px - " + safeTop + " - " + safeBottom + ")",
           ...(land ? { right: "calc(8px + " + safeRight + ")", width: "min(440px, 64%)" } : { left: "calc(8px + " + safeLeft + ")", right: "calc(8px + " + safeRight + ")" }) }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <div style={{ fontSize: 17, fontWeight: 650 as unknown as number }}>Display</div>
-            <button style={iconBtn(false)} aria-label="Close display options" onClick={() => setLayersOpen(false)}>{icons.close}</button>
+            <div style={{ fontSize: 17, fontWeight: 650 as unknown as number }}>{t("display")}</div>
+            <button style={iconBtn(false)} aria-label={t("closeDisplay")} onClick={() => setLayersOpen(false)}>{icons.close}</button>
           </div>
-          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "6px 0" }}>Objects</div>
+          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "6px 0" }}>{t("objects")}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {LAYER_LIST.map((l) => (
-              <button key={l.id} style={chip(layers[l.id])} aria-pressed={layers[l.id]} onClick={() => setLayers((prev: any) => ({ ...prev, [l.id]: !prev[l.id] }))}>{(layers[l.id] ? "✓ " : "") + l.label}</button>
+              <button key={l.id} style={chip(layers[l.id])} aria-pressed={layers[l.id]} onClick={() => setLayers((prev: any) => ({ ...prev, [l.id]: !prev[l.id] }))}>{(layers[l.id] ? "✓ " : "") + t(LAYER_KEY[l.id])}</button>
             ))}
-            <button style={chip(showPluto)} aria-pressed={showPluto} onClick={() => setShowPluto((p: boolean) => !p)}>{(showPluto ? "✓ " : "") + "Pluto"}</button>
+            <button style={chip(showPluto)} aria-pressed={showPluto} onClick={() => setShowPluto((p: boolean) => !p)}>{(showPluto ? "✓ " : "") + nm("pluto", "Pluto")}</button>
           </div>
-          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "12px 0 6px" }}>Labels</div>
+          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "12px 0 6px" }}>{t("labels")}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {LABEL_CATS.map((l) => (
-              <button key={l.id} style={chip(labelCats[l.id])} aria-pressed={labelCats[l.id]} onClick={() => setLabelCats((prev: any) => ({ ...prev, [l.id]: !prev[l.id] }))}>{(labelCats[l.id] ? "✓ " : "") + l.label}</button>
+              <button key={l.id} style={chip(labelCats[l.id])} aria-pressed={labelCats[l.id]} onClick={() => setLabelCats((prev: any) => ({ ...prev, [l.id]: !prev[l.id] }))}>{(labelCats[l.id] ? "✓ " : "") + t(LABEL_KEY[l.id])}</button>
             ))}
           </div>
-          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "12px 0 6px" }}>Orbits & scale</div>
+          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "12px 0 6px" }}>{t("orbitsScale")}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            <button style={chip(showOrbits)} aria-pressed={showOrbits} onClick={() => setShowOrbits((o: boolean) => !o)}>{(showOrbits ? "✓ " : "") + "Orbit lines"}</button>
-            <button style={chip(mode === "log")} onClick={() => applyMode("log")}>Compressed distances</button>
-            <button style={chip(mode === "true")} onClick={() => applyMode("true")}>True scale</button>
+            <button style={chip(showOrbits)} aria-pressed={showOrbits} onClick={() => setShowOrbits((o: boolean) => !o)}>{(showOrbits ? "✓ " : "") + t("orbitLines")}</button>
+            <button style={chip(mode === "log")} onClick={() => applyMode("log")}>{t("compressed")}</button>
+            <button style={chip(mode === "true")} onClick={() => applyMode("true")}>{t("trueScale")}</button>
+          </div>
+          <div style={{ fontSize: 12.5, color: "rgba(214,223,250,0.65)", margin: "12px 0 6px" }}>{t("language")}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }} role="group" aria-label={t("language")}>
+            <button style={chip(langPref === "auto")} aria-pressed={langPref === "auto"} onClick={() => chooseLang("auto")}>{(langPref === "auto" ? "✓ " : "") + t("autoLang")}</button>
+            {LANGS.map((l) => (
+              <button key={l} lang={l} dir={isRtl(l) ? "rtl" : "ltr"} style={chip(langPref === l)} aria-pressed={langPref === l} onClick={() => chooseLang(l)}>{(langPref === l ? "✓ " : "") + LANG_NATIVE[l]}</button>
+            ))}
           </div>
           <div style={{ marginTop: 12 }}>
-            <button style={chip(false)} onClick={() => { setLayersOpen(false); try { localStorage.removeItem("ssl_hint_seen_v11"); } catch { /* ignore */ } setHintOpen(true); }}>Show tips again</button>
+            <button style={chip(false)} onClick={() => { setLayersOpen(false); try { localStorage.removeItem("ssl_hint_seen_v11"); } catch { /* ignore */ } setHintOpen(true); }}>{t("showTips")}</button>
           </div>
         </div>
       )}
@@ -2712,11 +2921,13 @@ export default function SolarSystemLive() {
           ...(land ? { right: "calc(8px + " + safeRight + ")", width: "min(420px, 62%)" } : { left: "calc(8px + " + safeLeft + ")", right: "calc(8px + " + safeRight + ")" }) }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ fontSize: 18, fontWeight: 650 as unknown as number }}>Solar System Live</div>
-            <button style={iconBtn(false)} aria-label="Close about" onClick={() => setAboutOpen(false)}>{icons.close}</button>
+            <button style={iconBtn(false)} aria-label={t("closeAbout")} onClick={() => setAboutOpen(false)}>{icons.close}</button>
           </div>
-          <p style={{ margin: "8px 0" }}>A real-time 3D view of the solar system: planets, moons, asteroids, comets and spacecraft.</p>
-          <p style={{ margin: "8px 0" }}><b>Textures:</b> planet and moon surface maps by <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer" style={{ color: "#9fc0ff" }}>Solar System Scope</a> (solarsystemscope.com), licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" style={{ color: "#9fc0ff" }}>CC BY 4.0</a>. Maps were downscaled for this app.</p>
-          <p style={{ margin: "8px 0", color: "rgba(222,230,255,0.8)" }}>Planet positions use JPL approximate Keplerian elements. Earth satellites such as the ISS follow representative orbits, not live tracking.</p>
+          <p style={{ margin: "8px 0" }}>{t("aboutIntro")}</p>
+          <p style={{ margin: "8px 0" }}>{t("aboutSky")}</p>
+          <p style={{ margin: "8px 0" }}><b>{t("textures")}</b> {t("aboutTextures")} <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer" style={{ color: "#9fc0ff" }}>Solar System Scope</a> {t("aboutTextures2")} <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" style={{ color: "#9fc0ff" }}>CC BY 4.0</a>. {t("aboutTextures3")}</p>
+          <p style={{ margin: "8px 0", color: "rgba(222,230,255,0.8)" }}>{t("aboutData")}</p>
+          <p style={{ margin: "8px 0", color: "rgba(222,230,255,0.8)" }}>{t("aboutStars")}</p>
         </div>
       )}
 
@@ -2724,14 +2935,14 @@ export default function SolarSystemLive() {
       {hintOpen && (
         <div onPointerDown={stop} style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.45)", pointerEvents: "auto", padding: 16 }}>
           <div data-ui="" style={{ ...glass, background: "rgba(9,13,30,0.95)", maxWidth: 420, width: "100%", padding: land ? "12px 16px" : "18px 18px", maxHeight: "92%", overflowY: "auto" }}>
-            <div style={{ fontSize: 19, fontWeight: 650 as unknown as number, marginBottom: 6 }}>Welcome to Solar System Live</div>
+            <div style={{ fontSize: 19, fontWeight: 650 as unknown as number, marginBottom: 6 }}>{t("welcome")}</div>
             <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: land ? "4px 12px" : "8px 12px", fontSize: 14.5, lineHeight: 1.35 }}>
-              <span>☝️</span><span><b>Drag</b> to orbit, <b>pinch</b> to zoom.</span>
-              <span>👆</span><span><b>Tap</b> any object to fly to it and see details. <b>Double-tap</b> empty space to zoom in.</span>
-              <span>🔎</span><span>Use <b>Search</b> to find or browse objects, and <b>Display</b> to toggle objects, labels and orbits.</span>
-              <span>⏱️</span><span>Control time at the bottom: play, pause, speed and <b>Now</b>.</span>
+              <span>☝️</span><span>{HINTS[lang][0]}</span>
+              <span>👆</span><span>{HINTS[lang][1]}</span>
+              <span>🔎</span><span>{HINTS[lang][2]}</span>
+              <span>⏱️</span><span>{HINTS[lang][3]}</span>
             </div>
-            <button style={{ ...chip(true), width: "100%", marginTop: 14, minHeight: 48 }} onClick={dismissHint}>Got it</button>
+            <button style={{ ...chip(true), width: "100%", marginTop: 14, minHeight: 48 }} onClick={dismissHint}>{t("gotIt")}</button>
           </div>
         </div>
       )}

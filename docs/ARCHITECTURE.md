@@ -98,6 +98,17 @@ smooth flight of the camera to it. Follow keeps the camera target on the selecte
   Earth itself is left out of the drawing, so aiming below the horizon shows what is on the other side.
 - **Overlay:** the horizon, compass labels and altitude/azimuth grid are drawn on the 2D overlay, and
   the readout shows altitude and azimuth.
+- **Stars and constellations (1.2.0):** in Sky View the random background stars are replaced by a
+  real catalog of about 5,000 stars down to magnitude 6 (`web-src/skydata.ts`). Each star's J2000
+  right ascension and declination is converted to the J2000 ecliptic scene frame and placed 1,500 AU
+  from the Sun, so the parallax from Earth is below 0.04°. Constellation lines are segments between
+  catalog stars, drawn on the 2D overlay by projecting those directions with the Sky View camera;
+  constellation names and bright-star names are placed with overlap checks. The names use the
+  selected language.
+- **Languages (1.2.0):** `web-src/i18n.ts` holds a translation table for English, Russian, Hebrew,
+  Spanish, German and French, plus localized object names. The setting (`ssl_lang` in
+  `localStorage`) is English by default, or `auto` to follow the device language. Hebrew sets
+  `dir="rtl"` on the root element.
 - **Location:** the browser Geolocation API (`navigator.geolocation`) provides the position; in the
   Android app the shell handles the permission prompt. Manual coordinates are the fallback. The chosen
   location is stored in `localStorage`.

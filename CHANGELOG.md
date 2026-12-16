@@ -2,6 +2,21 @@
 
 All notable changes to Solar System Live.
 
+## 1.2.0 (versionCode 4)
+
+- **Constellations in Sky View:** all 88 constellations are drawn as subtle stick-figure lines
+  between their real stars, with the constellation's name. The background stars in Sky View are now
+  the real stars (about 5,000 stars down to magnitude 6, sized by brightness) instead of random
+  points, and 91 bright stars carry their names (for example Polaris, Sirius and Vega).
+- A **Constellations** button in the Sky View panel turns the constellation lines and names on or
+  off (on by default). The choice is remembered.
+- **Languages:** the whole interface can now be shown in English (default), Russian, Hebrew,
+  Spanish, German or French, including menus, buttons, Sky View hints, object names, constellation
+  names and dates. Choose it under **Display → Language**; **Auto (device language)** follows the
+  phone's language. Hebrew uses a right-to-left layout. Object descriptions stay in English.
+- `build-web.sh` now passes `--jsx=automatic`, so the web bundle builds correctly with the current
+  esbuild.
+
 ## 1.1.1 (versionCode 3)
 
 - Fixed a crash on launch on Android 11 and newer in 1.1. It was caused by calling
