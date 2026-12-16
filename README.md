@@ -124,6 +124,6 @@ web-src/          Web app source
 
 ## License
 
-No license has been chosen for this project yet, so by default all rights are reserved by the
-copyright holder. The planet textures are an exception: they are by Solar System Scope and licensed
+The source code and documentation are released under the [MIT License](LICENSE), Copyright (c) 2026
+Boris Kats. The planet textures are an exception: they are by Solar System Scope and licensed
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

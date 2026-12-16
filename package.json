@@ -2,6 +2,7 @@
   "name": "solar-system-live",
   "version": "1.1.1",
   "private": true,
+  "license": "MIT",
   "description": "Real-time 3D solar system: web app + Android APK (Sky View mode)",
   "scripts": {
     "build:web": "./build-web.sh"
