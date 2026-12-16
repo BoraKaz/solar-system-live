@@ -126,4 +126,4 @@ web-src/          Web app source
 
 The source code and documentation are released under the [MIT License](LICENSE), Copyright (c) 2026
 Boris Kats. The planet textures are an exception: they are by Solar System Scope and licensed
-under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
